@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cpfFormatado, moeda, dataBr } from '../../supabase/functions/_shared/contrato';
+import { identificacaoDoContratante, moeda, dataBr } from '../../supabase/functions/_shared/contrato';
 import { contratanteVazio, contratos, linkDoContrato, type Contrato } from '../dados/contratos';
 import { conteudoDoContrato, opcoesIniciais, type OpcoesDoContrato } from '../dominio/contrato-do-orcamento';
 import { precoDoEvento } from '../dominio/evento-externo';
@@ -8,6 +8,8 @@ import { mensagemDe } from '../erro';
 import { baixar, linkDoWhatsApp } from '../pdf-da-proposta';
 import { pdfDoContrato } from '../pdf-do-contrato';
 import { BotaoCopiar, Campo, CampoDinheiro, CampoTexto, Segmentado } from './Campos';
+
+const DESCRICOES = ['Aniversário', 'Corporativo', 'Confraternização', 'Casamento', 'Aniversário de 15 anos'];
 
 const quando = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
@@ -148,7 +150,7 @@ export default function ContratoDoEvento({
             <p className="mt-1 text-sm">
               <span className="font-semibold text-verde">✓ Assinado em {quando(ativo.assinadoEm!)}</span>
               <span className="block text-fumaca">
-                {ativo.contratante.nome} · CPF {cpfFormatado(ativo.contratante.cpf)} · {ativo.assinatura?.email}
+                {identificacaoDoContratante(ativo.contratante)} · {ativo.assinatura?.email}
               </span>
             </p>
           )}
@@ -172,6 +174,22 @@ export default function ContratoDoEvento({
         <div className="mt-4 space-y-4">
           <Campo rotulo="Evento, como aparece no contrato" dica='"…para o evento de Casamento da CONTRATANTE"'>
             <CampoTexto valor={opcoes.descricao} aoMudar={(descricao) => setOpcoes({ ...opcoes, descricao })} placeholder="Casamento, Aniversário de 15 anos" />
+            {/* O tipo do orçamento só separa a tabela de cachê: aniversário e
+                corporativo caem no mesmo. O contrato precisa do nome certo. */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {DESCRICOES.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                    opcoes.descricao.trim() === d ? 'border-brasa bg-brasa text-creme' : 'border-borda text-fumaca hover:text-creme'
+                  }`}
+                  onClick={() => setOpcoes({ ...opcoes, descricao: d })}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
           </Campo>
           <div className="grid gap-4 sm:grid-cols-2">
             <Campo rotulo="Carnes">

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blocosDoContrato,
+  cnpjValido,
   cpfValido,
   faltaNoContratante,
   impressaoDigital,
@@ -91,5 +92,40 @@ describe('texto do contrato', () => {
   it('diz o que falta preencher antes de pedir o código', () => {
     expect(faltaNoContratante(cliente)).toEqual([]);
     expect(faltaNoContratante({ ...cliente, nome: 'Fulana', cpf: '1', email: 'x' })).toEqual(['nome completo', 'CPF válido', 'e-mail válido']);
+  });
+});
+
+describe('contrato com empresa', () => {
+  const empresa: Contratante = {
+    ...cliente,
+    tipo: 'pj',
+    nome: 'Empresa Teste Ltda',
+    cnpj: '11222333000181',
+    representante: 'Fulana de Tal',
+    endereco: 'Av. C, nº 3, Centro',
+  };
+
+  it('confere o CNPJ pelos dígitos', () => {
+    expect(cnpjValido('11.222.333/0001-81')).toBe(true);
+    expect(cnpjValido('11.222.333/0001-82')).toBe(false);
+    expect(cnpjValido('11111111111111')).toBe(false);
+  });
+
+  it('qualifica a empresa e quem assina por ela', () => {
+    const texto = textoDoContrato(conteudo, empresa);
+    expect(texto).toContain(
+      'CONTRATANTE: Empresa Teste Ltda, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº 11.222.333/0001-81, com sede em Av. C, nº 3, Centro, neste ato representada por Fulana de Tal, inscrito(a) no CPF sob o nº 529.982.247-25.',
+    );
+    expect(texto).toContain('CONTRATANTE: EMPRESA TESTE LTDA, CNPJ 11.222.333/0001-81, representada por FULANA DE TAL, CPF 529.982.247-25, e-mail');
+  });
+
+  it('pede CNPJ e quem assina', () => {
+    expect(faltaNoContratante(empresa)).toEqual([]);
+    expect(faltaNoContratante({ ...empresa, cnpj: '1', representante: '' })).toEqual(['CNPJ válido', 'nome completo de quem assina']);
+  });
+
+  it('pessoa física continua com o texto de antes', () => {
+    expect(textoDoContrato(conteudo, { ...cliente, tipo: 'pf' })).toBe(textoDoContrato(conteudo, cliente));
+    expect(textoDoContrato(conteudo, cliente)).toContain('CONTRATANTE: FULANA DE TAL, CPF 529.982.247-25, e-mail fulana@teste.com');
   });
 });

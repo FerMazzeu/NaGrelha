@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   blocosDoContrato,
-  cpfFormatado,
+  ehEmpresa,
   faltaNoContratante,
+  identificacaoDoContratante,
   moeda,
   dataBr,
   TITULO_DO_CONTRATO,
@@ -56,6 +57,16 @@ function mascaraCpf(v: string) {
     .replace(/^(\d{3})(\d)/, '$1.$2')
     .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
     .replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+}
+
+/** 11222333000181 → 11.222.333/0001-81 enquanto digita. */
+function mascaraCnpj(v: string) {
+  const d = v.replace(/\D/g, '').slice(0, 14);
+  return d
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
 }
 
 export default function ContratoDoCliente() {
@@ -167,6 +178,7 @@ export default function ContratoDoCliente() {
   const assinado = aberto.situacao === 'assinado';
   const ev = aberto.conteudo.evento;
   const travado = etapa === 'codigo' || assinado;
+  const empresa = ehEmpresa(quem);
 
   return (
     <Pagina>
@@ -193,6 +205,64 @@ export default function ContratoDoCliente() {
         <div className="rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="font-bold">Seus dados</h2>
           <p className="mt-1 text-sm text-[#52514e]">Eles entram no contrato logo abaixo, enquanto você digita.</p>
+          <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Quem contrata">
+            {(
+              [
+                ['pf', 'Pessoa física (CPF)'],
+                ['pj', 'Empresa (CNPJ)'],
+              ] as const
+            ).map(([tipo, rotulo]) => {
+              const marcado = (quem.tipo ?? 'pf') === tipo;
+              return (
+                <button
+                  key={tipo}
+                  type="button"
+                  role="radio"
+                  aria-checked={marcado}
+                  disabled={travado}
+                  onClick={() => setQuem({ ...quem, tipo })}
+                  className={`rounded-xl border px-3 py-3 text-sm font-semibold transition-colors ${
+                    marcado ? 'border-[#c4261d] bg-[#fdecea] text-[#a01d16]' : 'border-[#d8cec2] bg-[#fdfbf8] text-[#52514e]'
+                  }`}
+                >
+                  {rotulo}
+                </button>
+              );
+            })}
+          </div>
+          {empresa ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <Campo rotulo="Razão social da empresa" erro={tentouSemDados && falta.includes('razão social')}>
+                <input className={entrada} value={quem.nome} disabled={travado} autoComplete="organization" onChange={(e) => setQuem({ ...quem, nome: e.target.value })} />
+              </Campo>
+              <Campo rotulo="CNPJ" erro={tentouSemDados && falta.includes('CNPJ válido')}>
+                <input
+                  className={entrada}
+                  value={mascaraCnpj(quem.cnpj ?? '')}
+                  disabled={travado}
+                  inputMode="numeric"
+                  onChange={(e) => setQuem({ ...quem, cnpj: e.target.value.replace(/\D/g, '').slice(0, 14) })}
+                />
+              </Campo>
+              <div className="sm:col-span-2">
+                <Campo rotulo="Endereço da empresa (rua, número, bairro, cidade)" erro={tentouSemDados && falta.includes('endereço da empresa')}>
+                  <input className={entrada} value={quem.endereco} disabled={travado} autoComplete="street-address" onChange={(e) => setQuem({ ...quem, endereco: e.target.value })} />
+                </Campo>
+              </div>
+              <Campo rotulo="Nome completo de quem assina pela empresa" erro={tentouSemDados && falta.includes('nome completo de quem assina')}>
+                <input className={entrada} value={quem.representante ?? ''} disabled={travado} autoComplete="name" onChange={(e) => setQuem({ ...quem, representante: e.target.value })} />
+              </Campo>
+              <Campo rotulo="CPF de quem assina" erro={tentouSemDados && falta.includes('CPF válido de quem assina')}>
+                <input
+                  className={entrada}
+                  value={mascaraCpf(quem.cpf)}
+                  disabled={travado}
+                  inputMode="numeric"
+                  onChange={(e) => setQuem({ ...quem, cpf: e.target.value.replace(/\D/g, '').slice(0, 11) })}
+                />
+              </Campo>
+            </div>
+          ) : (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Campo rotulo="Nome completo" erro={tentouSemDados && falta.includes('nome completo')}>
               <input className={entrada} value={quem.nome} disabled={travado} autoComplete="name" onChange={(e) => setQuem({ ...quem, nome: e.target.value })} />
@@ -211,6 +281,9 @@ export default function ContratoDoCliente() {
                 <input className={entrada} value={quem.endereco} disabled={travado} autoComplete="street-address" onChange={(e) => setQuem({ ...quem, endereco: e.target.value })} />
               </Campo>
             </div>
+          </div>
+          )}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Campo rotulo="E-mail (o código de assinatura vai para ele)" erro={tentouSemDados && falta.includes('e-mail válido')}>
               <input className={entrada} value={quem.email} disabled={travado} type="email" inputMode="email" autoComplete="email" onChange={(e) => setQuem({ ...quem, email: e.target.value })} />
             </Campo>
@@ -243,8 +316,8 @@ export default function ContratoDoCliente() {
         ))}
         <section className="mt-8 border-t border-[#e5ddd2] pt-4 text-sm text-[#52514e]">
           <p>
-            <strong className="text-[#1a1512]">CONTRATANTE:</strong> {quem.nome.trim().toUpperCase() || '________________'}
-            {quem.cpf && ` · CPF ${cpfFormatado(quem.cpf)}`}
+            <strong className="text-[#1a1512]">CONTRATANTE:</strong>{' '}
+            {quem.nome.trim() ? identificacaoDoContratante(quem) : '________________'}
           </p>
           <p className="mt-1">
             <strong className="text-[#1a1512]">CONTRATADA:</strong> {aberto.conteudo.contratada.nome}, representada por{' '}

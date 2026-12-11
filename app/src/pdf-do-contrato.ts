@@ -1,6 +1,8 @@
 import {
   blocosDoContrato,
+  cnpjFormatado,
   cpfFormatado,
+  ehEmpresa,
   TITULO_DO_CONTRATO,
   type ConteudoDoContrato,
   type Contratante,
@@ -79,7 +81,18 @@ export async function pdfDoContrato(
 
   escrever('CONTRATANTE', 10, true, 0, 1);
   escrever(`${contratante.nome.trim().toUpperCase() || '________________'}`, 10, false, 0, 1);
-  escrever(`CPF ${contratante.cpf ? cpfFormatado(contratante.cpf) : '________________'}`, 9.5, false, 0, 1);
+  if (ehEmpresa(contratante)) {
+    escrever(`CNPJ ${contratante.cnpj ? cnpjFormatado(contratante.cnpj) : '________________'}`, 9.5, false, 0, 1);
+    escrever(
+      `Representada por ${contratante.representante?.trim().toUpperCase() || '________________'}, CPF ${contratante.cpf ? cpfFormatado(contratante.cpf) : '________________'}`,
+      9.5,
+      false,
+      0,
+      1,
+    );
+  } else {
+    escrever(`CPF ${contratante.cpf ? cpfFormatado(contratante.cpf) : '________________'}`, 9.5, false, 0, 1);
+  }
   if (comprovante) {
     escrever(`Assinado eletronicamente em ${quando(comprovante.assinadoEm)} (horário de Brasília).`, 9.5, false, 0, 1);
     escrever(`Método: código de 6 dígitos enviado ao e-mail ${comprovante.email} e confirmado no link do contrato.`, 9.5, false, 0, 1);

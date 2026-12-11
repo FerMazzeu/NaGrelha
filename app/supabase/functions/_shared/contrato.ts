@@ -48,14 +48,26 @@ export type ConteudoDoContrato = {
   foro: string;
 };
 
-/** O que o cliente preenche no link. */
+/**
+ * O que o cliente preenche no link.
+ *
+ * Empresa (`tipo: 'pj'`) usa os mesmos campos com outro sentido: `nome` é a
+ * razão social, `endereco` é a sede e `cpf` é o de quem assina pela empresa,
+ * cujo nome vai em `representante`. Sem `tipo` é pessoa física, que é como
+ * todo contrato anterior a 11/12/2026 foi gravado.
+ */
 export type Contratante = {
   nome: string;
   cpf: string;
   endereco: string;
   email: string;
   telefone: string;
+  tipo?: 'pf' | 'pj';
+  cnpj?: string;
+  representante?: string;
 };
+
+export const ehEmpresa = (c: Contratante) => c.tipo === 'pj';
 
 export type Bloco = {
   titulo?: string;
@@ -158,11 +170,47 @@ export function cpfFormatado(cpf: string) {
   return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : cpf;
 }
 
+/** CNPJ só com dígitos, conferido pelos dígitos verificadores. */
+export function cnpjValido(cnpj: string) {
+  const d = cnpj.replace(/\D/g, '');
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const digito = (ate: number) => {
+    const pesos = ate === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const soma = pesos.reduce((s, p, i) => s + Number(d[i]) * p, 0);
+    const r = soma % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return digito(12) === Number(d[12]) && digito(13) === Number(d[13]);
+}
+
+export function cnpjFormatado(cnpj: string) {
+  const d = cnpj.replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : cnpj;
+}
+
+/** Quem assina de fato: o próprio cliente, ou o representante da empresa. */
+export const quemAssina = (c: Contratante) => (ehEmpresa(c) ? (c.representante ?? '') : c.nome).trim();
+
+/** A linha do contratante na assinatura: "FULANA, CPF ..." ou "EMPRESA LTDA, CNPJ ..., representada por ...". */
+export function identificacaoDoContratante(c: Contratante): string {
+  if (!ehEmpresa(c)) return `${c.nome.trim().toUpperCase()}, CPF ${cpfFormatado(c.cpf)}`;
+  return `${c.nome.trim().toUpperCase()}, CNPJ ${cnpjFormatado(c.cnpj ?? '')}, representada por ${(c.representante ?? '').trim().toUpperCase()}, CPF ${cpfFormatado(c.cpf)}`;
+}
+
 export const emailValido = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 
 /** O que falta o cliente preencher. Vazio: pode pedir o código. */
 export function faltaNoContratante(c: Contratante): string[] {
   const falta: string[] = [];
+  if (ehEmpresa(c)) {
+    if (c.nome.trim().length < 3) falta.push('razão social');
+    if (!cnpjValido(c.cnpj ?? '')) falta.push('CNPJ válido');
+    if ((c.representante ?? '').trim().split(/\s+/).length < 2) falta.push('nome completo de quem assina');
+    if (!cpfValido(c.cpf)) falta.push('CPF válido de quem assina');
+    if (c.endereco.trim().length < 8) falta.push('endereço da empresa');
+    if (!emailValido(c.email)) falta.push('e-mail válido');
+    return falta;
+  }
   if (c.nome.trim().split(/\s+/).length < 2) falta.push('nome completo');
   if (!cpfValido(c.cpf)) falta.push('CPF válido');
   if (c.endereco.trim().length < 8) falta.push('endereço completo');
@@ -187,10 +235,16 @@ export function blocosDoContrato(c: ConteudoDoContrato, quem: Contratante): Bloc
   const restanteAte = e.data ? dataBr(menosDias(e.data, 4)) : 'a data combinada';
   const pessoas = (n: number, um: string, varios: string) => `${doisDigitos(n)} ${n === 1 ? um : varios}`;
 
+  // Pessoa física continua com o texto de sempre, letra por letra: o hash
+  // dos contratos já assinados foi tirado dele.
+  const qualificacao = ehEmpresa(quem)
+    ? `CONTRATANTE: ${nome}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${quem.cnpj?.trim() ? cnpjFormatado(quem.cnpj) : vazio}, com sede em ${endereco}, neste ato representada por ${quem.representante?.trim() || vazio}, inscrito(a) no CPF sob o nº ${cpf}.`
+    : `CONTRATANTE: ${nome}, inscrito(a) no CPF sob o nº ${cpf}, residente e domiciliado(a) em ${endereco}.`;
+
   const blocos: Bloco[] = [
     {
       paragrafos: [
-        `CONTRATANTE: ${nome}, inscrito(a) no CPF sob o nº ${cpf}, residente e domiciliado(a) em ${endereco}.`,
+        qualificacao,
         `CONTRATADA: ${c.contratada.nome}, inscrita no CNPJ sob o nº ${c.contratada.cnpj}, com sede na ${c.contratada.endereco}, telefone ${c.contratada.telefone}.`,
         'As partes acima identificadas têm, entre si, justo e acertado o presente Contrato de Prestação de Serviços, que se regerá pelas cláusulas seguintes e pelas condições descritas abaixo.',
       ],
@@ -307,7 +361,7 @@ export function textoDoContrato(c: ConteudoDoContrato, quem: Contratante): strin
     for (const [i, item] of (b.lista ?? []).entries()) linhas.push(`${b.titulo?.includes('PREÇO') ? `${i + 1}.` : '-'} ${item}`);
     linhas.push('');
   }
-  linhas.push(`CONTRATANTE: ${quem.nome.trim().toUpperCase()}, CPF ${cpfFormatado(quem.cpf)}, e-mail ${quem.email.trim().toLowerCase()}`);
+  linhas.push(`CONTRATANTE: ${identificacaoDoContratante(quem)}, e-mail ${quem.email.trim().toLowerCase()}`);
   linhas.push(`CONTRATADA: ${c.contratada.nome}, representada por ${c.representante}`);
   linhas.push(`Modelo do contrato: ${c.modelo}`);
   return linhas.join('\n');

@@ -20,6 +20,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
   faltaNoContratante,
   impressaoDigital,
+  quemAssina,
   textoDoContrato,
   type ConteudoDoContrato,
   type Contratante,
@@ -68,13 +69,22 @@ const esc = (t: string) =>
 function limpar(bruto: unknown): Contratante {
   const o = (bruto && typeof bruto === 'object' ? bruto : {}) as Record<string, unknown>;
   const s = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-  return {
+  const base: Contratante = {
     // Nome e endereço não têm motivo para levar sinais de HTML.
     nome: s(o.nome, 120).replace(/[<>"]/g, ''),
     cpf: s(o.cpf, 20).replace(/\D/g, ''),
     endereco: s(o.endereco, 300).replace(/[<>"]/g, ''),
     email: s(o.email, 160).toLowerCase(),
     telefone: s(o.telefone, 40),
+  };
+  // Pessoa física sai sem os campos de empresa: o texto (e o hash) fica igual
+  // ao dos contratos de antes.
+  if (o.tipo !== 'pj') return base;
+  return {
+    ...base,
+    tipo: 'pj',
+    cnpj: s(o.cnpj, 20).replace(/\D/g, ''),
+    representante: s(o.representante, 120).replace(/[<>"]/g, ''),
   };
 }
 
@@ -183,7 +193,7 @@ Deno.serve(async (req) => {
       const envio = await mandarEmail(
         contratante.email,
         `${codigo} é o seu código para assinar o contrato`,
-        moldura(`<p style="font-size:16px;margin:0 0 8px">Olá, ${esc(contratante.nome.split(' ')[0])}!</p>
+        moldura(`<p style="font-size:16px;margin:0 0 8px">Olá, ${esc(quemAssina(contratante).split(' ')[0])}!</p>
 <p style="font-size:15px;line-height:1.5;margin:0 0 20px">Use o código abaixo para assinar o contrato do seu evento. Ele vale por ${VALIDADE_DO_CODIGO_MIN} minutos.</p>
 <p style="font-size:34px;font-weight:bold;letter-spacing:10px;background:#fff;border-radius:12px;padding:16px;text-align:center;margin:0">${codigo}</p>`),
         `Seu código para assinar o contrato do Na Grelha: ${codigo}\nEle vale por ${VALIDADE_DO_CODIGO_MIN} minutos.`,
@@ -279,7 +289,7 @@ Deno.serve(async (req) => {
       await mandarEmail(
         contratante.email,
         'Contrato assinado - Na Grelha com Alan Xavier',
-        moldura(`<p style="font-size:16px;margin:0 0 8px">Contrato assinado, ${esc(contratante.nome.split(' ')[0])}!</p>
+        moldura(`<p style="font-size:16px;margin:0 0 8px">Contrato assinado, ${esc(quemAssina(contratante).split(' ')[0])}!</p>
 <p style="font-size:15px;line-height:1.5;margin:0 0 12px">Recebemos a sua assinatura em ${new Date(assinadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</p>
 <p style="font-size:13px;line-height:1.5;color:#52514e;margin:0 0 20px">Código de verificação do documento (SHA-256):<br><span style="font-family:monospace;word-break:break-all">${hash}</span></p>
 ${link ? `<p style="margin:0"><a href="${link}" style="background:#c4261d;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Ver e baixar o contrato</a></p>` : ''}`),
